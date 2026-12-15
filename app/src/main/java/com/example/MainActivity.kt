@@ -5,14 +5,19 @@ import androidx.activity.ComponentActivity
 import androidx.activity.compose.setContent
 import androidx.activity.enableEdgeToEdge
 import androidx.compose.foundation.background
+import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.navigationBars
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.systemBarsPadding
+import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.AccountBalanceWallet
 import androidx.compose.material.icons.filled.Casino
@@ -88,6 +93,7 @@ import com.example.viewmodel.AdPromptState
 import com.example.viewmodel.GreenMobViewModel
 import com.example.viewmodel.MainTab
 import com.google.firebase.Firebase
+import com.google.firebase.FirebaseApp
 import com.google.firebase.auth.FirebaseUser
 import com.google.firebase.auth.auth
 import com.google.firebase.firestore.FirebaseFirestore
@@ -108,6 +114,14 @@ class MainActivity : ComponentActivity() {
 @Composable
 private fun GreenMobRootApp() {
     val context = LocalContext.current
+    val isFirebaseConfigured = remember(context) {
+        FirebaseApp.getApps(context).isNotEmpty() || FirebaseApp.initializeApp(context) != null
+    }
+    if (!isFirebaseConfigured) {
+        FirebaseMissingConfigScreen()
+        return
+    }
+
     val scope = rememberCoroutineScope()
     val credentialManager = remember(context) { CredentialManager.create(context) }
 
@@ -161,6 +175,40 @@ private fun GreenMobRootApp() {
                             scope = scope
                         )
                     }
+                )
+            }
+        }
+    }
+}
+
+@Composable
+private fun FirebaseMissingConfigScreen() {
+    Box(
+        modifier = Modifier
+            .fillMaxSize()
+            .background(VoidBlack)
+            .systemBarsPadding()
+            .padding(24.dp),
+        contentAlignment = androidx.compose.ui.Alignment.Center
+    ) {
+        androidx.compose.material3.Card(
+            modifier = Modifier.fillMaxWidth(),
+            shape = RoundedCornerShape(20.dp),
+            colors = androidx.compose.material3.CardDefaults.cardColors(containerColor = CarbonCard)
+        ) {
+            Column(
+                modifier = Modifier.padding(20.dp),
+                verticalArrangement = Arrangement.spacedBy(10.dp)
+            ) {
+                Text(
+                    text = "Firebase Config Missing",
+                    style = MaterialTheme.typography.headlineSmall,
+                    color = NeonEmerald
+                )
+                Text(
+                    text = "This APK was built without app/google-services.json. Add app/google-services.json to your GitHub repository (or export the APK from AI Studio) so Google Sign-In and Firestore can connect.",
+                    style = MaterialTheme.typography.bodyMedium,
+                    color = TextSecondary
                 )
             }
         }
