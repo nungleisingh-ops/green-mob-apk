@@ -1,0 +1,144 @@
+{
+  "entities": {
+    "UserWallet": {
+      "title": "UserWallet",
+      "description": "Authenticated user profile, unique security ID, friend referral stats, GreenMob coin balance, daily streak progress, tasks done, and withdrawal count.",
+      "type": "object",
+      "properties": {
+        "userId": { "type": "string", "description": "Firebase Auth UID of the owner." },
+        "uniqueSecurityId": { "type": "string", "description": "Immutable unique per-user security ID (GM-XXXXXXXXXX)." },
+        "referralCode": { "type": "string", "description": "Unique friend referral code owned by the user (e.g. GM4A9K2X)." },
+        "referredByCode": { "type": "string", "description": "Optional friend referral code redeemed once by this user." },
+        "referredByUid": { "type": "string", "description": "UID of the friend whose referral code was redeemed." },
+        "referralCount": { "type": "integer", "description": "Total friends who successfully applied this user's referral code." },
+        "referralBonusExpiresAtMs": { "type": "integer", "description": "Epoch milliseconds until which the stacked 1.5x friend referral boost (1 day per friend) remains active." },
+        "displayName": { "type": "string", "description": "User display name from Google account." },
+        "email": { "type": "string", "description": "User email address." },
+        "photoUrl": { "type": "string", "description": "Optional avatar photo URL." },
+        "coinBalance": { "type": "number", "description": "Current redeemable GreenMob coin balance." },
+        "totalEarnedCoins": { "type": "number", "description": "Lifetime cumulative coins earned." },
+        "streakDay": { "type": "integer", "description": "Current daily streak day from 0 to 14; resets after day 14." },
+        "lastCheckInDate": { "type": "string", "description": "YYYY-MM-DD date string of last daily login claim." },
+        "videosWatchedToday": { "type": "integer", "description": "Number of rewarded videos watched on lastVideoDate (0 to 50)." },
+        "lastVideoDate": { "type": "string", "description": "YYYY-MM-DD date string of last video reward." },
+        "totalSpins": { "type": "integer", "description": "Lifetime count of Spin & Win plays." },
+        "totalVideosWatched": { "type": "integer", "description": "Lifetime count of rewarded videos completed." },
+        "totalTasksDone": { "type": "integer", "description": "Total completed earning tasks recorded on the server." },
+        "totalWithdrawalsDone": { "type": "integer", "description": "Total withdrawals submitted by the user." },
+        "preferredGoal": { "type": "string", "enum": ["RECHARGE", "GIFT_CARD", "UPI_BANK"], "description": "Selected Rs 349 monthly motivation goal." },
+        "createdAt": { "type": "string", "format": "date-time", "description": "Server timestamp when user profile was created." },
+        "updatedAt": { "type": "string", "format": "date-time", "description": "Server timestamp of latest update." }
+      },
+      "required": [
+        "userId", "uniqueSecurityId", "referralCode", "referredByCode", "referredByUid",
+        "referralCount", "referralBonusExpiresAtMs", "displayName", "email",
+        "coinBalance", "totalEarnedCoins", "streakDay", "lastCheckInDate",
+        "videosWatchedToday", "lastVideoDate", "totalSpins", "totalVideosWatched",
+        "totalTasksDone", "totalWithdrawalsDone", "preferredGoal", "createdAt", "updatedAt"
+      ]
+    },
+    "EarningLog": {
+      "title": "EarningLog",
+      "description": "Immutable earning transaction record for analytics charts and coin receiving history.",
+      "type": "object",
+      "properties": {
+        "userId": { "type": "string" },
+        "source": { "type": "string", "enum": ["DAILY_LOGIN", "SPIN_WIN", "VIDEO_WATCH"] },
+        "amount": { "type": "number" },
+        "dateKey": { "type": "string" },
+        "label": { "type": "string" },
+        "createdAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["userId", "source", "amount", "dateKey", "label", "createdAt"]
+    },
+    "WithdrawalRequest": {
+      "title": "WithdrawalRequest",
+      "description": "User payout history item and serial-ordered manual processing queue entry.",
+      "type": "object",
+      "properties": {
+        "serialNumber": { "type": "integer", "description": "1-based sequential serial order number across all app withdrawals." },
+        "serialId": { "type": "string", "description": "Formatted serial identifier (SR-000001, SR-000002, ...)." },
+        "userId": { "type": "string" },
+        "userSecurityId": { "type": "string" },
+        "userName": { "type": "string" },
+        "userEmail": { "type": "string" },
+        "method": { "type": "string", "enum": ["GIFT_CARD", "UPI_BANK", "MOBILE_RECHARGE", "MLBB_DIAMONDS"] },
+        "packTitle": { "type": "string" },
+        "amountRs": { "type": "number" },
+        "coinsDeducted": { "type": "number" },
+        "destination": { "type": "string" },
+        "secondaryInfo": { "type": "string" },
+        "providerDetail": { "type": "string" },
+        "status": { "type": "string", "enum": ["PENDING", "COMPLETED"] },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": [
+        "serialNumber", "serialId", "userId", "userSecurityId", "method",
+        "amountRs", "coinsDeducted", "destination", "providerDetail", "status", "createdAt", "updatedAt"
+      ]
+    },
+    "ReferralCodeLookup": {
+      "title": "ReferralCodeLookup",
+      "description": "Single-document lookup mapping a shareable referral code to its owner UID.",
+      "type": "object",
+      "properties": {
+        "ownerUid": { "type": "string" },
+        "code": { "type": "string" },
+        "ownerName": { "type": "string" },
+        "createdAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["ownerUid", "code", "ownerName", "createdAt"]
+    },
+    "FriendReferralRecord": {
+      "title": "FriendReferralRecord",
+      "description": "Per-friend referral invite tracking a 1-day 1.5x earning boost credit.",
+      "type": "object",
+      "properties": {
+        "claimerUid": { "type": "string" },
+        "claimerName": { "type": "string" },
+        "referrerUid": { "type": "string" },
+        "codeUsed": { "type": "string" },
+        "multiplier": { "type": "number" },
+        "bonusHours": { "type": "integer" },
+        "bonusApplied": { "type": "boolean" },
+        "createdAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["claimerUid", "claimerName", "referrerUid", "codeUsed", "multiplier", "bonusHours", "bonusApplied", "createdAt"]
+    }
+  },
+  "firestore": {
+    "/users/{userId}": {
+      "schema": { "$ref": "#/entities/UserWallet" },
+      "description": "Owner-isolated user profile, unique security ID, referral code & active 1.5x boost expiry, coin wallet, and counters."
+    },
+    "/users/{userId}/earnings/{earningId}": {
+      "schema": { "$ref": "#/entities/EarningLog" },
+      "description": "Owner-isolated earning history logs."
+    },
+    "/users/{userId}/withdrawals/{withdrawalId}": {
+      "schema": { "$ref": "#/entities/WithdrawalRequest" },
+      "description": "Owner-isolated payout history."
+    },
+    "/users/{userId}/referrals/{claimerUid}": {
+      "schema": { "$ref": "#/entities/FriendReferralRecord" },
+      "description": "Referred friend records awarding 1 day of 1.5x boost per friend."
+    },
+    "/referralCodes/{code}": {
+      "schema": { "$ref": "#/entities/ReferralCodeLookup" },
+      "description": "Single-doc referral code lookup."
+    },
+    "/referralClaims/{claimerUid}": {
+      "schema": { "type": "object" },
+      "description": "Immutable one-time referral claim lock per user."
+    },
+    "/system/withdrawalCounter": {
+      "schema": { "type": "object" },
+      "description": "Atomic sequential counter for serial withdrawal numbering."
+    },
+    "/withdrawal_requests/{serialDocId}": {
+      "schema": { "$ref": "#/entities/WithdrawalRequest" },
+      "description": "Top-level serial-ordered withdrawal queue (SR-000001, SR-000002, ...) for manual processing."
+    }
+  }
+}

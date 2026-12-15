@@ -1,0 +1,6 @@
+{
+  "name": "GreenMob",
+  "description": "GreenMob rewards app with daily login streaks, spin & win wheel, video rewards, earnings analytics, and withdrawal tracking.",
+  "requestFramePermissions": [],
+  "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
+}

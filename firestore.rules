@@ -1,0 +1,363 @@
+rules_version = '2';
+service cloud.firestore {
+  match /databases/{database}/documents {
+    // Global default-deny safety net
+    match /{document=**} {
+      allow read, write: if false;
+    }
+
+    function isSignedIn() {
+      return request.auth != null;
+    }
+
+    function isValidId(id) {
+      return id is string && id.size() >= 1 && id.size() <= 128 && id.matches('^[a-zA-Z0-9_\\-]+$');
+    }
+
+    function isValidSecurityId(secId) {
+      return secId is string && secId.size() >= 6 && secId.size() <= 32 && secId.matches('^GM-[A-Z0-9]+$');
+    }
+
+    function isValidReferralCode(code) {
+      return code is string && code.size() >= 6 && code.size() <= 16 && code.matches('^GM[A-Z0-9]+$');
+    }
+
+    function isValidSerialId(serialId) {
+      return serialId is string && serialId.size() >= 9 && serialId.size() <= 24 && serialId.matches('^SR-[0-9]{6,}$');
+    }
+
+    function incoming() {
+      return request.resource.data;
+    }
+
+    function existing() {
+      return resource.data;
+    }
+
+    function isOwner(userId) {
+      return isSignedIn() && request.auth.uid == userId;
+    }
+
+    function isNonNegNumber(v) {
+      return (v is int || v is float) && v >= 0 && v <= 10000000;
+    }
+
+    function isValidDateString(s) {
+      return s is string && (s.size() == 0 || (s.size() == 10 && s.matches('^[0-9]{4}-[0-9]{2}-[0-9]{2}$')));
+    }
+
+    function isValidUserWallet(data, userId) {
+      return data.userId is string && data.userId == userId &&
+             isValidSecurityId(data.uniqueSecurityId) &&
+             (!('referralCode' in data) || isValidReferralCode(data.referralCode)) &&
+             (!('referredByCode' in data) || (data.referredByCode is string && data.referredByCode.size() <= 16)) &&
+             (!('referredByUid' in data) || (data.referredByUid is string && data.referredByUid.size() <= 128)) &&
+             (!('referralCount' in data) || (data.referralCount is int && data.referralCount >= 0 && data.referralCount <= 100000)) &&
+             (!('referralBonusExpiresAtMs' in data) || (data.referralBonusExpiresAtMs is int && data.referralBonusExpiresAtMs >= 0)) &&
+             data.displayName is string && data.displayName.size() >= 1 && data.displayName.size() <= 80 &&
+             data.email is string && data.email.size() <= 120 &&
+             (!('photoUrl' in data) || (data.photoUrl is string && data.photoUrl.size() <= 500)) &&
+             isNonNegNumber(data.coinBalance) &&
+             isNonNegNumber(data.totalEarnedCoins) &&
+             data.streakDay is int && data.streakDay >= 0 && data.streakDay <= 14 &&
+             isValidDateString(data.lastCheckInDate) &&
+             data.videosWatchedToday is int && data.videosWatchedToday >= 0 && data.videosWatchedToday <= 50 &&
+             isValidDateString(data.lastVideoDate) &&
+             data.totalSpins is int && data.totalSpins >= 0 && data.totalSpins <= 1000000 &&
+             data.totalVideosWatched is int && data.totalVideosWatched >= 0 && data.totalVideosWatched <= 1000000 &&
+             data.totalTasksDone is int && data.totalTasksDone >= 0 && data.totalTasksDone <= 2000000 &&
+             data.totalWithdrawalsDone is int && data.totalWithdrawalsDone >= 0 && data.totalWithdrawalsDone <= 1000000 &&
+             data.preferredGoal in ['RECHARGE', 'GIFT_CARD', 'UPI_BANK'] &&
+             data.createdAt is timestamp && data.createdAt <= request.time &&
+             data.updatedAt is timestamp && data.updatedAt <= request.time;
+    }
+
+    function isValidEarningLog(data, userId) {
+      return data.userId is string && data.userId == userId &&
+             data.source in ['DAILY_LOGIN', 'SPIN_WIN', 'VIDEO_WATCH'] &&
+             (data.amount is int || data.amount is float) && data.amount > 0 && data.amount <= 500 &&
+             data.dateKey is string && data.dateKey.size() == 10 && data.dateKey.matches('^[0-9]{4}-[0-9]{2}-[0-9]{2}$') &&
+             data.label is string && data.label.size() >= 1 && data.label.size() <= 80 &&
+             data.createdAt is timestamp && data.createdAt <= request.time;
+    }
+
+    function isValidWithdrawalPayload(data, userId) {
+      return data.userId is string && data.userId == userId &&
+             isValidSecurityId(data.userSecurityId) &&
+             data.serialNumber is int && data.serialNumber >= 1 &&
+             isValidSerialId(data.serialId) &&
+             data.method in ['GIFT_CARD', 'UPI_BANK', 'MOBILE_RECHARGE', 'MLBB_DIAMONDS'] &&
+             (data.amountRs is int || data.amountRs is float) && data.amountRs >= 15 && data.amountRs <= 50000 &&
+             (data.coinsDeducted is int || data.coinsDeducted is float) && data.coinsDeducted >= 322 && data.coinsDeducted <= 10000000 &&
+             data.destination is string && data.destination.size() >= 3 && data.destination.size() <= 120 &&
+             (!('secondaryInfo' in data) || (data.secondaryInfo is string && data.secondaryInfo.size() >= 1 && data.secondaryInfo.size() <= 120)) &&
+             data.providerDetail is string && data.providerDetail.size() >= 1 && data.providerDetail.size() <= 80 &&
+             data.status in ['PENDING', 'COMPLETED'] &&
+             data.createdAt is timestamp && data.createdAt <= request.time &&
+             data.updatedAt is timestamp && data.updatedAt <= request.time;
+    }
+
+    // Public single-document referral code lookup (listing blocked to prevent scraping)
+    match /referralCodes/{code} {
+      allow get: if isSignedIn() && isValidReferralCode(code);
+      allow list: if false;
+      allow create: if isSignedIn() &&
+                       isValidReferralCode(code) &&
+                       incoming().keys().hasAll(['ownerUid', 'code', 'ownerName', 'createdAt']) &&
+                       incoming().keys().hasOnly(['ownerUid', 'code', 'ownerName', 'createdAt']) &&
+                       incoming().ownerUid == request.auth.uid &&
+                       incoming().code == code &&
+                       incoming().ownerName is string && incoming().ownerName.size() >= 1 && incoming().ownerName.size() <= 80 &&
+                       incoming().createdAt is timestamp && incoming().createdAt <= request.time;
+      allow update, delete: if false;
+    }
+
+    // One-time referral claim lock per user (prevents claiming more than once)
+    match /referralClaims/{claimerUid} {
+      allow get: if isOwner(claimerUid);
+      allow list: if false;
+      allow create: if isOwner(claimerUid) &&
+                       isValidId(claimerUid) &&
+                       incoming().keys().hasAll(['claimerUid', 'referrerUid', 'codeUsed', 'createdAt']) &&
+                       incoming().keys().hasOnly(['claimerUid', 'referrerUid', 'codeUsed', 'createdAt']) &&
+                       incoming().claimerUid == claimerUid &&
+                       incoming().referrerUid is string &&
+                       incoming().referrerUid != claimerUid &&
+                       isValidReferralCode(incoming().codeUsed) &&
+                       incoming().createdAt is timestamp && incoming().createdAt <= request.time;
+      allow update, delete: if false;
+    }
+
+    // Atomic serial number generator for manual withdrawal processing queue
+    match /system/withdrawalCounter {
+      allow get: if isSignedIn();
+      allow list, delete: if false;
+      allow create: if isSignedIn() &&
+                       incoming().keys().hasAll(['lastSerial', 'updatedAt']) &&
+                       incoming().keys().hasOnly(['lastSerial', 'updatedAt']) &&
+                       incoming().lastSerial == 1 &&
+                       incoming().updatedAt is timestamp && incoming().updatedAt <= request.time;
+      allow update: if isSignedIn() &&
+                       incoming().keys().hasAll(['lastSerial', 'updatedAt']) &&
+                       incoming().keys().hasOnly(['lastSerial', 'updatedAt']) &&
+                       incoming().lastSerial is int &&
+                       incoming().lastSerial == existing().lastSerial + 1 &&
+                       incoming().updatedAt is timestamp && incoming().updatedAt <= request.time;
+    }
+
+    // Top-level serial-ordered withdrawal queue for owner manual fulfillment in Firebase Console
+    match /withdrawal_requests/{serialDocId} {
+      allow get: if isSignedIn() && resource.data.userId == request.auth.uid;
+      allow list, update, delete: if false;
+      allow create: if isSignedIn() &&
+                       isValidSerialId(serialDocId) &&
+                       incoming().serialId == serialDocId &&
+                       incoming().keys().hasAll([
+                         'serialNumber', 'serialId', 'userId', 'userSecurityId', 'userName', 'userEmail',
+                         'method', 'packTitle', 'amountRs', 'coinsDeducted',
+                         'destination', 'providerDetail', 'status', 'createdAt', 'updatedAt'
+                       ]) &&
+                       incoming().keys().hasOnly([
+                         'serialNumber', 'serialId', 'userId', 'userSecurityId', 'userName', 'userEmail',
+                         'method', 'packTitle', 'amountRs', 'coinsDeducted',
+                         'destination', 'secondaryInfo', 'providerDetail', 'status', 'createdAt', 'updatedAt'
+                       ]) &&
+                       incoming().userName is string && incoming().userName.size() >= 1 && incoming().userName.size() <= 80 &&
+                       incoming().userEmail is string && incoming().userEmail.size() <= 120 &&
+                       incoming().packTitle is string && incoming().packTitle.size() >= 1 && incoming().packTitle.size() <= 80 &&
+                       incoming().status == 'PENDING' &&
+                       isValidWithdrawalPayload(incoming(), request.auth.uid);
+    }
+
+    function isAllowedUserUpdate(affected, userId) {
+      return (
+        // Action: Backfill security ID / referral fields / counters on legacy wallet docs
+        (
+          (!('uniqueSecurityId' in existing()) || !('referralCode' in existing())) &&
+          affected.hasOnly([
+            'uniqueSecurityId', 'referralCode', 'referredByCode', 'referredByUid',
+            'referralCount', 'referralBonusExpiresAtMs',
+            'totalTasksDone', 'totalWithdrawalsDone', 'updatedAt'
+          ]) &&
+          isValidSecurityId(incoming().uniqueSecurityId) &&
+          isValidReferralCode(incoming().referralCode)
+        ) ||
+        // Action: Sync Google profile metadata
+        (
+          affected.hasOnly(['displayName', 'email', 'photoUrl', 'updatedAt']) &&
+          incoming().displayName is string && incoming().displayName.size() >= 1 && incoming().displayName.size() <= 80 &&
+          incoming().email is string && incoming().email.size() <= 120
+        ) ||
+        // Action: Record friend referral code used by this user (one-time)
+        (
+          (!('referredByCode' in existing()) || existing().referredByCode == '') &&
+          affected.hasOnly(['referredByCode', 'referredByUid', 'updatedAt']) &&
+          isValidReferralCode(incoming().referredByCode) &&
+          incoming().referredByUid is string && incoming().referredByUid != userId &&
+          existsAfter(/databases/$(database)/documents/referralClaims/$(userId))
+        ) ||
+        // Action: Apply pending friend referral 1.5x bonuses (+1 day per friend)
+        (
+          affected.hasOnly(['referralCount', 'referralBonusExpiresAtMs', 'updatedAt']) &&
+          incoming().referralCount is int &&
+          incoming().referralBonusExpiresAtMs is int &&
+          incoming().referralCount > (('referralCount' in existing()) ? existing().referralCount : 0) &&
+          incoming().referralBonusExpiresAtMs > (('referralBonusExpiresAtMs' in existing()) ? existing().referralBonusExpiresAtMs : 0)
+        ) ||
+        // Action: Claim daily streak login reward
+        (
+          affected.hasOnly(['coinBalance', 'totalEarnedCoins', 'streakDay', 'lastCheckInDate', 'totalTasksDone', 'updatedAt']) &&
+          isNonNegNumber(incoming().coinBalance) &&
+          isNonNegNumber(incoming().totalEarnedCoins) &&
+          incoming().streakDay is int && incoming().streakDay >= 1 && incoming().streakDay <= 14 &&
+          isValidDateString(incoming().lastCheckInDate) &&
+          incoming().coinBalance > existing().coinBalance &&
+          incoming().totalEarnedCoins > existing().totalEarnedCoins &&
+          incoming().lastCheckInDate != existing().lastCheckInDate &&
+          incoming().totalTasksDone == existing().totalTasksDone + 1
+        ) ||
+        // Action: Spin and Win reward
+        (
+          affected.hasOnly(['coinBalance', 'totalEarnedCoins', 'totalSpins', 'totalTasksDone', 'updatedAt']) &&
+          isNonNegNumber(incoming().coinBalance) &&
+          isNonNegNumber(incoming().totalEarnedCoins) &&
+          incoming().coinBalance > existing().coinBalance &&
+          incoming().totalEarnedCoins > existing().totalEarnedCoins &&
+          incoming().totalSpins == existing().totalSpins + 1 &&
+          incoming().totalTasksDone == existing().totalTasksDone + 1
+        ) ||
+        // Action: Watch rewarded video (enforces max 50/day)
+        (
+          affected.hasOnly(['coinBalance', 'totalEarnedCoins', 'videosWatchedToday', 'lastVideoDate', 'totalVideosWatched', 'totalTasksDone', 'updatedAt']) &&
+          isNonNegNumber(incoming().coinBalance) &&
+          isNonNegNumber(incoming().totalEarnedCoins) &&
+          isValidDateString(incoming().lastVideoDate) &&
+          incoming().coinBalance > existing().coinBalance &&
+          incoming().totalEarnedCoins > existing().totalEarnedCoins &&
+          incoming().totalVideosWatched == existing().totalVideosWatched + 1 &&
+          incoming().totalTasksDone == existing().totalTasksDone + 1 &&
+          incoming().videosWatchedToday is int &&
+          incoming().videosWatchedToday >= 1 &&
+          incoming().videosWatchedToday <= 50
+        ) ||
+        // Action: Change motivation goal preference
+        (
+          affected.hasOnly(['preferredGoal', 'updatedAt']) &&
+          incoming().preferredGoal in ['RECHARGE', 'GIFT_CARD', 'UPI_BANK']
+        ) ||
+        // Action: Submit withdrawal deduction
+        (
+          affected.hasOnly(['coinBalance', 'totalWithdrawalsDone', 'updatedAt']) &&
+          isNonNegNumber(incoming().coinBalance) &&
+          incoming().coinBalance < existing().coinBalance &&
+          incoming().totalWithdrawalsDone == existing().totalWithdrawalsDone + 1
+        )
+      );
+    }
+
+    match /users/{userId} {
+      allow get: if isOwner(userId) && isValidId(userId);
+      allow list: if isOwner(userId);
+
+      allow create: if isOwner(userId) &&
+                       isValidId(userId) &&
+                       incoming().keys().hasAll([
+                         'userId', 'uniqueSecurityId', 'referralCode', 'referredByCode', 'referredByUid',
+                         'referralCount', 'referralBonusExpiresAtMs', 'displayName', 'email',
+                         'coinBalance', 'totalEarnedCoins', 'streakDay', 'lastCheckInDate',
+                         'videosWatchedToday', 'lastVideoDate', 'totalSpins', 'totalVideosWatched',
+                         'totalTasksDone', 'totalWithdrawalsDone', 'preferredGoal', 'createdAt', 'updatedAt'
+                       ]) &&
+                       incoming().keys().hasOnly([
+                         'userId', 'uniqueSecurityId', 'referralCode', 'referredByCode', 'referredByUid',
+                         'referralCount', 'referralBonusExpiresAtMs', 'displayName', 'email', 'photoUrl',
+                         'coinBalance', 'totalEarnedCoins', 'streakDay', 'lastCheckInDate',
+                         'videosWatchedToday', 'lastVideoDate', 'totalSpins', 'totalVideosWatched',
+                         'totalTasksDone', 'totalWithdrawalsDone', 'preferredGoal', 'createdAt', 'updatedAt'
+                       ]) &&
+                       incoming().referredByCode == '' &&
+                       incoming().referredByUid == '' &&
+                       incoming().referralCount == 0 &&
+                       incoming().referralBonusExpiresAtMs == 0 &&
+                       incoming().totalTasksDone == 0 &&
+                       incoming().totalWithdrawalsDone == 0 &&
+                       isValidUserWallet(incoming(), userId);
+
+      allow update: if isOwner(userId) &&
+                       isValidId(userId) &&
+                       incoming().userId == existing().userId &&
+                       (!('uniqueSecurityId' in existing()) || incoming().uniqueSecurityId == existing().uniqueSecurityId) &&
+                       (!('referralCode' in existing()) || incoming().referralCode == existing().referralCode) &&
+                       incoming().createdAt == existing().createdAt &&
+                       incoming().updatedAt is timestamp && incoming().updatedAt <= request.time &&
+                       isAllowedUserUpdate(incoming().diff(existing()).affectedKeys(), userId);
+
+      allow delete: if false;
+
+      match /referrals/{claimerUid} {
+        allow get: if isOwner(userId);
+        allow list: if isOwner(userId);
+        allow create: if isSignedIn() &&
+                         request.auth.uid == claimerUid &&
+                         userId != request.auth.uid &&
+                         isValidId(userId) &&
+                         isValidId(claimerUid) &&
+                         incoming().keys().hasAll([
+                           'claimerUid', 'claimerName', 'referrerUid', 'codeUsed',
+                           'multiplier', 'bonusHours', 'bonusApplied', 'createdAt'
+                         ]) &&
+                         incoming().keys().hasOnly([
+                           'claimerUid', 'claimerName', 'referrerUid', 'codeUsed',
+                           'multiplier', 'bonusHours', 'bonusApplied', 'createdAt'
+                         ]) &&
+                         incoming().claimerUid == request.auth.uid &&
+                         incoming().referrerUid == userId &&
+                         incoming().claimerName is string && incoming().claimerName.size() >= 1 && incoming().claimerName.size() <= 80 &&
+                         isValidReferralCode(incoming().codeUsed) &&
+                         incoming().multiplier == 1.5 &&
+                         incoming().bonusHours == 24 &&
+                         incoming().bonusApplied == false &&
+                         incoming().createdAt is timestamp && incoming().createdAt <= request.time;
+        allow update: if isOwner(userId) &&
+                         existing().bonusApplied == false &&
+                         incoming().bonusApplied == true &&
+                         incoming().diff(existing()).affectedKeys().hasOnly(['bonusApplied', 'appliedAt']) &&
+                         incoming().appliedAt is timestamp && incoming().appliedAt <= request.time;
+        allow delete: if false;
+      }
+
+      match /earnings/{earningId} {
+        allow get: if isOwner(userId) && isValidId(userId) && isValidId(earningId);
+        allow list: if isOwner(userId);
+        allow create: if isOwner(userId) &&
+                         isValidId(userId) &&
+                         isValidId(earningId) &&
+                         incoming().keys().hasAll(['userId', 'source', 'amount', 'dateKey', 'label', 'createdAt']) &&
+                         incoming().keys().hasOnly(['userId', 'source', 'amount', 'dateKey', 'label', 'createdAt']) &&
+                         isValidEarningLog(incoming(), userId);
+        allow update, delete: if false;
+      }
+
+      match /withdrawals/{withdrawalId} {
+        allow get: if isOwner(userId) && isValidId(userId) && isValidId(withdrawalId);
+        allow list: if isOwner(userId);
+        allow create: if isOwner(userId) &&
+                         isValidId(userId) &&
+                         isValidId(withdrawalId) &&
+                         incoming().keys().hasAll([
+                           'serialNumber', 'serialId', 'userId', 'userSecurityId', 'method',
+                           'amountRs', 'coinsDeducted', 'destination', 'providerDetail',
+                           'status', 'createdAt', 'updatedAt'
+                         ]) &&
+                         incoming().keys().hasOnly([
+                           'serialNumber', 'serialId', 'userId', 'userSecurityId', 'method',
+                           'amountRs', 'coinsDeducted', 'destination', 'secondaryInfo',
+                           'providerDetail', 'status', 'createdAt', 'updatedAt'
+                         ]) &&
+                         incoming().status == 'PENDING' &&
+                         isValidWithdrawalPayload(incoming(), userId);
+        allow update, delete: if false;
+      }
+    }
+  }
+}
